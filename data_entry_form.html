@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Business Contact Registry</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Use Inter font -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+    </style>
+</head>
+<body>
+    <div id="app" class="min-h-screen p-4 sm:p-8">
+        <!-- Header -->
+        <header class="text-center mb-10">
+            <h1 class="text-3xl sm:text-4xl font-extrabold text-gray-800">Business Data Registry</h1>
+            <p class="text-gray-600 mt-2">Enter new contact details below. Data is saved in real-time.</p>
+            <div id="user-info" class="mt-4 text-xs p-2 bg-white rounded-lg shadow-md max-w-fit mx-auto">
+                Loading User Info...
+            </div>
+        </header>
+
+        <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-8">
+
+            <!-- Data Entry Form (Simulates the Excel Input Page) -->
+            <div class="lg:col-span-1 bg-white p-6 sm:p-8 rounded-xl shadow-2xl h-fit sticky top-4">
+                <h2 class="text-2xl font-semibold mb-6 text-indigo-700 border-b pb-3">New Entry Form</h2>
+
+                <form id="contactForm" onsubmit="submitData(event)">
+                    <!-- Input: NAME -->
+                    <div class="mb-4">
+                        <label for="name" class="block text-sm font-medium text-gray-700 mb-1">NAME:</label>
+                        <input type="text" id="name" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition duration-150">
+                    </div>
+
+                    <!-- Input: BUSINESS NAME -->
+                    <div class="mb-4">
+                        <label for="businessName" class="block text-sm font-medium text-gray-700 mb-1">BUSINESS NAME:</label>
+                        <input type="text" id="businessName" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition duration-150">
+                    </div>
+
+                    <!-- Input: SERVICES / PRODUCTS OFFERED -->
+                    <div class="mb-4">
+                        <label for="services" class="block text-sm font-medium text-gray-700 mb-1">SERVICES / PRODUCTS OFFERED:</label>
+                        <textarea id="services" rows="3" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition duration-150 resize-none"></textarea>
+                    </div>
+
+                    <!-- Input: CONTACT INFO -->
+                    <div class="mb-4">
+                        <label for="contactInfo" class="block text-sm font-medium text-gray-700 mb-1">CONTACT INFO (Phone/Email):</label>
+                        <input type="text" id="contactInfo" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition duration-150">
+                    </div>
+
+                    <!-- Input: ADDRESS -->
+                    <div class="mb-4">
+                        <label for="address" class="block text-sm font-medium text-gray-700 mb-1">ADDRESS:</label>
+                        <input type="text" id="address" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition duration-150">
+                    </div>
+
+                    <!-- Input: FB / VIBER LINK -->
+                    <div class="mb-6">
+                        <label for="fbViberLink" class="block text-sm font-medium text-gray-700 mb-1">FB / VIBER LINK (URL or ID):</label>
+                        <input type="text" id="fbViberLink" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition duration-150">
+                    </div>
+
+                    <!-- Submit Button -->
+                    <button type="submit" id="submitBtn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl shadow-lg hover:shadow-xl transition duration-300 ease-in-out transform hover:scale-105 disabled:bg-indigo-400">
+                        Register Entry
+                    </button>
+                    <p id="statusMessage" class="mt-3 text-center text-sm font-medium h-5"></p>
+                </form>
+            </div>
+
+            <!-- Database Display (Simulates the Excel Database Page) -->
+            <div class="lg:col-span-2 bg-white p-6 sm:p-8 rounded-xl shadow-2xl">
+                <h2 class="text-2xl font-semibold mb-6 text-emerald-700 border-b pb-3">Registered Business Contacts (Database)</h2>
+
+                <div id="loadingIndicator" class="text-center py-10 text-gray-500">Loading data...</div>
+                
+                <div id="recordsContainer" class="overflow-x-auto">
+                    <!-- Table will be injected here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase Script -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp, setLogLevel, doc, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- GLOBAL SETUP ---
+        setLogLevel('error'); // Set error log level for production clarity
+
+        // Mandatory Global Variables Check
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db, auth, userId = null;
+        let isAuthReady = false;
+
+        if (!firebaseConfig) {
+            document.getElementById('statusMessage').textContent = 'Error: Firebase config missing.';
+            console.error('Firebase configuration is missing.');
+        } else {
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+            
+            // Expose submitData globally for the inline HTML call
+            window.submitData = submitData;
+        }
+
+        /**
+         * Initializes Firebase and sets up the authentication state listener.
+         */
+        async function setupAuth() {
+            onAuthStateChanged(auth, async (user) => {
+                if (user) {
+                    userId = user.uid;
+                    document.getElementById('user-info').innerHTML = `**User ID (Private Data Path):** ${userId}`;
+                    isAuthReady = true;
+                    console.log("Authentication successful. User ID:", userId);
+                    // Start listening for data once auth is ready
+                    listenForData();
+                } else {
+                    document.getElementById('user-info').innerHTML = 'Authenticating...';
+                    try {
+                        if (initialAuthToken) {
+                            await signInWithCustomToken(auth, initialAuthToken);
+                        } else {
+                            // Fallback to anonymous sign-in if no token is available
+                            await signInAnonymously(auth);
+                        }
+                    } catch (error) {
+                        console.error("Authentication Error:", error);
+                        document.getElementById('user-info').innerHTML = 'Authentication Failed.';
+                    }
+                }
+            });
+        }
+
+        /**
+         * Clears the form inputs.
+         */
+        function clearForm() {
+            document.getElementById('contactForm').reset();
+        }
+
+        /**
+         * Handles the form submission: saves data to Firestore.
+         */
+        async function submitData(event) {
+            event.preventDefault();
+
+            if (!isAuthReady || !userId) {
+                showStatus('Authentication not ready. Please wait.', 'text-red-500');
+                return;
+            }
+
+            const name = document.getElementById('name').value.trim();
+            const businessName = document.getElementById('businessName').value.trim();
+            const services = document.getElementById('services').value.trim();
+            const contactInfo = document.getElementById('contactInfo').value.trim();
+            const address = document.getElementById('address').value.trim();
+            const fbViberLink = document.getElementById('fbViberLink').value.trim();
+
+            const submitBtn = document.getElementById('submitBtn');
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Saving...';
+            showStatus('Saving data...', 'text-blue-500');
+
+            // Define the private collection path
+            const collectionPath = `artifacts/${appId}/users/${userId}/business_contacts`;
+
+            try {
+                const docRef = await addDoc(collection(db, collectionPath), {
+                    name,
+                    businessName,
+                    services,
+                    contactInfo,
+                    address,
+                    fbViberLink,
+                    timestamp: serverTimestamp()
+                });
+
+                clearForm();
+                showStatus('Success! Entry registered and form cleared.', 'text-green-600');
+                console.log("Document written with ID: ", docRef.id);
+
+            } catch (e) {
+                console.error("Error adding document: ", e);
+                showStatus('Error saving data. Check console.', 'text-red-500');
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Register Entry';
+            }
+        }
+
+        /**
+         * Sets up a real-time listener for the data table.
+         */
+        function listenForData() {
+            if (!isAuthReady || !userId) {
+                console.warn('Attempted to listen for data before auth was ready.');
+                return;
+            }
+
+            const collectionPath = `artifacts/${appId}/users/${userId}/business_contacts`;
+            const q = query(collection(db, collectionPath));
+            
+            document.getElementById('loadingIndicator').classList.remove('hidden');
+
+            // Set up real-time listener
+            onSnapshot(q, (querySnapshot) => {
+                document.getElementById('loadingIndicator').classList.add('hidden');
+                
+                const records = [];
+                querySnapshot.forEach((doc) => {
+                    records.push({ id: doc.id, ...doc.data() });
+                });
+
+                // Sort the records by timestamp (newest first, since orderBy is disabled)
+                records.sort((a, b) => (b.timestamp?.seconds || 0) - (a.timestamp?.seconds || 0));
+
+                renderTable(records);
+            }, (error) => {
+                console.error("Error fetching documents:", error);
+                document.getElementById('recordsContainer').innerHTML = '<p class="text-red-500">Error loading records.</p>';
+            });
+        }
+
+        /**
+         * Renders the fetched records into an HTML table.
+         */
+        function renderTable(records) {
+            const container = document.getElementById('recordsContainer');
+            if (records.length === 0) {
+                container.innerHTML = '<p class="text-gray-500 text-center py-4">No records found yet. Submit one using the form!</p>';
+                return;
+            }
+
+            let html = `
+                <table class="min-w-full divide-y divide-gray-200 border border-gray-200 rounded-lg shadow-md">
+                    <thead class="bg-indigo-50">
+                        <tr>
+                            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
+                            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Business Name</th>
+                            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Services/Products</th>
+                            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Contact Info</th>
+                            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Address</th>
+                            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">FB/Viber Link</th>
+                            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Added On</th>
+                            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+            `;
+
+            records.forEach(record => {
+                // Convert Firestore Timestamp to readable date string
+                const date = record.timestamp ? new Date(record.timestamp.seconds * 1000).toLocaleDateString() : 'N/A';
+
+                html += `
+                    <tr class="hover:bg-gray-50 transition duration-100">
+                        <td class="px-3 py-2 whitespace-nowrap text-sm font-medium text-gray-900">${record.name}</td>
+                        <td class="px-3 py-2 whitespace-nowrap text-sm text-gray-500">${record.businessName}</td>
+                        <td class="px-3 py-2 text-sm text-gray-500 max-w-xs overflow-hidden truncate">${record.services}</td>
+                        <td class="px-3 py-2 whitespace-nowrap text-sm text-gray-500">${record.contactInfo || '-'}</td>
+                        <td class="px-3 py-2 text-sm text-gray-500 max-w-[100px] overflow-hidden truncate">${record.address || '-'}</td>
+                        <td class="px-3 py-2 whitespace-nowrap text-sm text-blue-500 hover:text-blue-700">
+                            ${record.fbViberLink ? `<a href="${record.fbViberLink.startsWith('http') ? record.fbViberLink : '#'}" target="_blank" class="truncate block max-w-[100px]">${record.fbViberLink}</a>` : '-'}
+                        </td>
+                        <td class="px-3 py-2 whitespace-nowrap text-sm text-gray-500">${date}</td>
+                        <td class="px-3 py-2 whitespace-nowrap text-sm font-medium">
+                            <button onclick="deleteRecord('${record.id}')" class="text-red-600 hover:text-red-900 transition duration-150">Delete</button>
+                        </td>
+                    </tr>
+                `;
+            });
+
+            html += `
+                    </tbody>
+                </table>
+            `;
+            container.innerHTML = html;
+        }
+
+        /**
+         * Utility function to display a temporary status message.
+         */
+        function showStatus(message, className) {
+            const statusElement = document.getElementById('statusMessage');
+            statusElement.textContent = message;
+            statusElement.className = `mt-3 text-center text-sm font-medium h-5 ${className}`;
+            setTimeout(() => {
+                statusElement.textContent = '';
+                statusElement.className = 'mt-3 text-center text-sm font-medium h-5';
+            }, 5000);
+        }
+
+        /**
+         * Deletes a record from the database.
+         */
+        window.deleteRecord = async function(recordId) {
+            if (!isAuthReady || !userId) {
+                showStatus('Cannot delete: Authentication not ready.', 'text-red-500');
+                return;
+            }
+            // In a real app, you would use a custom modal for confirmation.
+            if (!confirm('Are you sure you want to delete this record?')) return;
+
+            const collectionPath = `artifacts/${appId}/users/${userId}/business_contacts`;
+            const docRef = doc(db, collectionPath, recordId);
+            
+            try {
+                await deleteDoc(docRef);
+                showStatus('Record deleted successfully.', 'text-orange-500');
+            } catch (e) {
+                console.error("Error deleting document: ", e);
+                showStatus('Error deleting record.', 'text-red-500');
+            }
+        }
+
+
+        // Start the application flow
+        window.onload = setupAuth;
+
+    </script>
+</body>
+</html>
